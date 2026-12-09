@@ -1,4 +1,4 @@
-INFO run_all: news: gdelt_tone: 78126 articles on 2232 days (97% of price days)
+INFO run_all: news: gdelt_tone: 75640 articles on 2232 days (97% of price days)
 C:\Users\houss\AppData\Local\Programs\Python\Python314\Lib\site-packages\pandas\core\arraylike.py:402: RuntimeWarning: invalid value encountered in log
   result = getattr(ufunc, method)(*inputs, **kwargs)
 INFO run_all: rows train/val/test = 1354/365/525; feature sets: {'price': 22, 'price_macro': 34, 'price_macro_news': 40}
@@ -70,7 +70,7 @@ price_macro_news|random_forest        -0.146  -0.619        -0.264       104    
     "price_macro_news": 40
   },
   "macro": true,
-  "news": "gdelt_tone: 78126 articles on 2232 days (97% of price days)",
+  "news": "gdelt_tone: 75640 articles on 2232 days (97% of price days)",
   "news_used": true,
   "test_up_rate": 0.5009523809523809,
   "leakage_flags": 0

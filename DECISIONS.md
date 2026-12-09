@@ -1,0 +1,48 @@
+# Decisions log
+
+Choices made while building the project without asking the owner, with the reason for each.
+
+## Data
+
+| # | Decision | Why |
+|---|----------|-----|
+| D1 | Prices: Binance `GET /api/v3/klines`, `PAXGUSDT`, `1d`, from listing (2020-08-28) to the last closed candle. Today's open candle is dropped. | Public endpoint, no key. An unfinished candle would leak a partial "close". |
+| D2 | Day boundary = Binance's UTC day (close at 24:00 UTC). | That is when the label's "close" is fixed. |
+| D3 | Macro: 6 FRED series: broad dollar index (DTWEXBGS), 10y real yield (DFII10), 10y nominal (DGS10), 10y breakeven (T10YIE), WTI oil (DCOILWTICO), VIX (VIXCLS). | The usual gold drivers: dollar, real rates, inflation expectations, risk. |
+| D4 | No `FRED_API_KEY` was set, so the collector falls back to FRED's **public CSV download link** (`fredgraph.csv`), which serves the same data without a key. With a key in `.env` it uses the official API. | The brief said to skip macro without a key. A keyless official source exists, so macro was kept and the three-way comparison stays possible. The code still skips macro cleanly if both routes fail. |
+| D5 | Macro values are forward-filled onto calendar days and then **lagged one extra day** (row t sees values dated ≤ t-1). | U.S. markets close before 24:00 UTC, so same-day values would usually be known at the close, but FRED publishes some series late. The lag is stricter than needed and rules this out. WTI's negative print (April 2020) makes `log` NaN; it falls before the first price row and does not matter. |
+| D6 | **News: GDELT DOC API in timeline mode**: daily average *tone* and daily article *count* for `"gold price"` (English), 2020-08 → today, two requests. | See D7. This was the only free source with full daily history for the whole period. |
+| D7 | **FinBERT headlines were tried and abandoned for the main run.** The collector (`collect_news_headlines` + `score_sentiment`) works: FinBERT loaded and scored test headlines correctly, and GDELT returned 250 headlines per window. But GDELT throttled to ~1 request per 4–5 minutes (HTTP 429), so 1,150 two-day windows would take more than 80 hours, far beyond the 3-day budget. | The brief allowed dropping news after a reasonable attempt. Here a usable, documented substitute (GDELT's own tone score) existed, so news was kept rather than dropped. The FinBERT path stays in the code (`run_all.py --collect --finbert-news`) and takes priority if `data/raw/news_scored.csv` exists. |
+| D8 | News features are also **lagged one day**. | GDELT ingests in 15-minute batches, so articles published in the last minutes before 24:00 UTC may not be visible at the close. |
+| D9 | News is only used if it covers ≥ 50% of price days (it covers 97%). | Otherwise the feature is mostly zeros. |
+| D10 | Raw CSVs (~300 KB) are committed under `data/raw/`. | They serve as the cached data the brief asked for: the pipeline runs offline without re-downloading. They hold no secrets. |
+
+## Modelling
+
+| # | Decision | Why |
+|---|----------|-----|
+| M1 | Split: train ≤ 2024-06-30 (1,354 days), validation 2024-07-01 → 2025-06-30 (365), test 2025-07-01 → 2026-12-07 (525). | A full year for validation; the most recent ~17 months for test. |
+| M2 | The first 49 rows are dropped (warm-up of the 50-day SMA). Remaining NaNs (e.g. macro at the start) go through a median imputer **inside the pipeline**, so it is fit on training rows only. | Scalers and imputers fit on train only. |
+| M3 | Tiny hyperparameter grids (LR: C ∈ {0.01, 0.1, 1}; RF: depth ∈ {3, 6}; XGB: depth ∈ {2, 3}), chosen by **validation ROC-AUC**. The winner is refit on train+val and scored once on test. | Strong regularisation suits a low-signal problem. The test set is never used to choose anything. |
+| M4 | Walk-forward: expanding window, refit every 60 days, from 2024-07-01 to the end (15 folds, 890 out-of-sample days), using fixed default hyperparameters (not the val-tuned ones). | Reusing val-tuned parameters would let validation information leak into the walk-forward period that overlaps validation. |
+| M5 | XGBoost was used rather than LightGBM. | Either was allowed; XGBoost installed cleanly on Python 3.14. |
+| M6 | Classification threshold fixed at 0.5. | Tuning it is another degree of freedom to overfit. |
+| M7 | Leakage alarm: any non-trivial model above 60% accuracy is logged as an error. It never fired. | Required by the brief. |
+
+## Tests
+
+| # | Decision | Why |
+|---|----------|-----|
+| T1 | The main leakage test builds features on the full history and again on data cut **at the end of day t**, and requires row t to be identical. A second test scrambles all data after t; a third proves the test itself catches a deliberately leaky `close.shift(-1)` feature. | The first version kept day t+1 so the row had a label, and could not catch a one-day look-ahead. The meta-test found that weakness, and it was fixed. |
+
+## Backtest
+
+| # | Decision | Why |
+|---|----------|-----|
+| B1 | Long (1) if P(up) > 0.5, else flat (0). Position set at close t, held to close t+1. 0.1% fee on every entry and every exit. Buy-and-hold pays one entry fee. | As specified. |
+| B2 | Sharpe ratio annualised with √365, risk-free rate 0. | PAXG trades every calendar day. |
+
+## Environment notes
+
+* Windows Smart App Control blocked the unsigned DLL of the `regex` package. Transformers and the FinBERT tokenizer still worked, because the fast tokenizer does not need it.
+* Python 3.14, pandas 3.0, scikit-learn 1.8, XGBoost 3.4, torch 2.15 (CPU).

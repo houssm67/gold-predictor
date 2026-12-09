@@ -14,7 +14,7 @@
     "price_macro_news": 40
   },
   "macro": true,
-  "news": "gdelt_tone: 78126 articles on 2232 days (97% of price days)",
+  "news": "gdelt_tone: 75640 articles on 2232 days (97% of price days)",
   "news_used": true,
   "test_up_rate": 0.5009523809523809,
   "leakage_flags": 0

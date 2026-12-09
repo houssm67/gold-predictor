@@ -1,12 +1,45 @@
-# Gold next-day direction (PAXG/USDT)
+# Gold signal lab: PAXG/USDT direction research + live dashboard
 
-A small, honest research project. It asks one question: can daily price/strategy signals, macro data and news sentiment predict whether gold (PAXG/USDT on Binance) closes **up or down tomorrow**?
+Can price signals, macro data and news sentiment predict gold's next move? This project answers that **honestly**, then puts the answer on a live trading-style dashboard.
 
-> ⚠️ **Research project only. Not financial advice.** Nothing here is a recommendation to buy or sell anything. The code never places orders and needs no exchange key.
+![Live dashboard demo](docs/media/demo.gif)
 
-## Results at a glance
+**▶ [Watch the 50-second demo (MP4)](docs/media/demo.mp4)** · **[Full report](REPORT.md)** · **[Every decision, explained](DECISIONS.md)**
 
-**No. Every model is indistinguishable from a coin flip, and no strategy beats buy-and-hold.**
+> ⚠️ **Research project only. Not financial advice.** The code never places orders and needs no exchange key.
+
+## Two results
+
+| | Next **day** | Next **15 minutes** |
+|---|---|---|
+| Data | 2,294 daily bars + 6 FRED macro series + news tone | 138k bars of 15-minute data, with order flow |
+| Best out-of-sample accuracy | 51.6% (coin flip lands anywhere in 45.7–54.3%) | **51.1% on 32,221 bars** (coin flip: 49.5–50.5%) |
+| Verdict | **No signal.** Every model is a coin flip. | **A real edge…** that is ~120× smaller than Binance's fees |
+| Strategy vs buy-and-hold | Loses after fees | +10% before fees, **−99.9% after 0.1% fees** |
+
+The lesson: a statistically real edge can still be untradeable. Leakage tests prove that no feature at time *t* sees *t+1* (one test even checks that the leakage test catches a deliberately leaky feature).
+
+## The live dashboard
+
+```powershell
+python dashboard.py
+```
+
+This opens <http://127.0.0.1:8050>.
+
+![Dashboard](docs/media/dashboard-full.png)
+
+| | |
+|---|---|
+| ![Signal, live price, edge vs cost](docs/media/top-cards.png) | **Signal every 15 minutes.** BUY / SELL / HOLD for the next bar with the model's P(up), the **live price streamed every second** from Binance, and the measured edge next to the fee, always on screen. |
+| ![Chart](docs/media/chart.png) | **24-hour candles** with every past signal marked. The bar still forming is drawn dashed and moves live. |
+| ![News](docs/media/news.png) | **Gold news** from the last 24 h (Google News, refreshed every 5 min), each headline tagged positive / neutral / negative by **FinBERT**. Context only: news is not a model input. |
+| ![History](docs/media/signal-history.png) | **Every signal is checked**: ✓ or ✗ as soon as the next bar closes. Bars inside the training data are tagged *in-sample*. |
+| ![Track record](docs/media/track-record.png) | **Track record**: a live hit rate on data the model never saw, plus the 2026 test results and the backtest with and without fees. |
+
+It refreshes itself 8 s after every 15-minute bar closes. **Enable alerts** gives a browser notification and a beep on each BUY or SELL. Add `--retrain` to download the latest bars and retrain first (about 4 minutes).
+
+## Daily study at a glance
 
 | | Test (2025-07 → 2026-12, 525 days) | Walk-forward (2024-07 → 2026-12, 890 days) |
 |---|---|---|
@@ -16,31 +49,7 @@ A small, honest research project. It asks one question: can daily price/strategy
 | Buy & hold return / Sharpe | +11.4% / 0.41 | +61.1% / 0.94 |
 | Best model strategy return / Sharpe | −0.0% / 0.08 | −3.7% / −0.05 |
 
-The leakage tests pass, and no result came near the 60% accuracy that would suggest leakage. Details, every model × feature set combination and the limitations are in **[REPORT.md](REPORT.md)**. Every judgment call is in **[DECISIONS.md](DECISIONS.md)**.
-
 ![equity](reports/equity_walkforward.png)
-
-## Live 15-minute dashboard
-
-```powershell
-python dashboard.py
-```
-
-This opens <http://127.0.0.1:8050>. Every 15 minutes (8 s after each Binance bar closes) it pulls the latest PAXG/USDT bars from Binance's public API and shows:
-
-- a **BUY / SELL / HOLD** signal for the next bar, with the model's probability that it closes up;
-- the **live price, updated every second** from Binance's WebSocket stream (falls back to polling every 5 s if the stream is blocked);
-- a 24-hour candle chart with past signals marked; the current, still-forming bar is drawn dashed and moves live;
-- **gold news from the last 24 hours** (Google News RSS, refreshed every 5 minutes), each headline tagged positive / neutral / negative by FinBERT. For context only: news is not an input to the signal;
-- recent signals with ✓/✗ once the next bar has closed;
-- a live track record (only bars the model never saw);
-- **edge vs. cost**: the measured gain per signal next to Binance's fee.
-
-Click **Enable alerts** for a browser notification and a beep on each new BUY or SELL. Add `--retrain` to download the latest 15-minute bars and retrain before starting (about 4 minutes).
-
-> **Read before using the signals.** On 2026 test data the signals were right about 52% of the time, which is statistically above chance. But the average gain per signal (≈0.2 bp) is about **100× smaller than the 0.1% + 0.1% Binance fee**. Trading every signal would have lost nearly everything; see REPORT.md §10. Treat it as a research display, not a trading system.
-
-![dashboard](reports/dashboard.jpg)
 
 ## Install
 
@@ -103,6 +112,8 @@ src/intraday.py       15-minute features, model, signals, evaluation
 src/live_app.py       live engine: refresh every 15 min, signal log, JSON API
 src/news_live.py      live gold headlines (Google News RSS) + FinBERT tags
 models/               saved 15-minute model + metrics (intraday_meta.json)
+app/index.html        dashboard page (vanilla JS + SVG chart, no CDN)
+docs/media/           screenshots, demo GIF/MP4, LinkedIn video
 src/config.py         paths, symbols, FRED series, split dates, fee
 src/collect.py        Binance klines, FRED, GDELT timeline/headlines, FinBERT
 src/features.py       causal features (price, macro lagged 1d, news lagged 1d) + label

@@ -178,7 +178,7 @@ def seconds_to_next_refresh(now: datetime | None = None) -> float:
 
 ENGINE: Engine | None = None
 NEWS: NewsFeed | None = None
-NEWS_EVERY_S = 300  # headlines every 5 minutes
+NEWS_EVERY_S = 300  # headlines every 5 minutes (the feed also enforces its own back-off)
 
 
 async def _scheduler() -> None:

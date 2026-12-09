@@ -20,6 +20,8 @@ log = logging.getLogger("news")
 RSS_URL = "https://news.google.com/rss/search"
 RSS_QUERY = '("gold price" OR "gold prices" OR "gold futures" OR "spot gold") when:1d'
 MAX_ITEMS = 30
+MIN_INTERVAL_S = 120        # never hit the feed more than once per 2 minutes
+MAX_BACKOFF_S = 30 * 60     # after errors, wait up to 30 minutes
 HEADERS = {"User-Agent": "gold-direction-research/1.0"}
 
 
@@ -61,6 +63,8 @@ class NewsFeed:
         self._scores: dict[str, dict] = {}
         self._model = None
         self._model_state = "loading"  # loading | ready | unavailable
+        self._last_try = 0.0
+        self._backoff = 0.0
         threading.Thread(target=self._load_model, daemon=True).start()
 
     def _load_model(self) -> None:
@@ -97,17 +101,30 @@ class NewsFeed:
                 self._scores[title] = {"score": score, "label": label}
 
     def refresh(self) -> None:
-        """Fetch the RSS feed and score any new headlines."""
+        """Fetch the RSS feed and score any new headlines.
+
+        Rate-limited: at most once per MIN_INTERVAL_S, and after a failure it
+        backs off (2, 4, 8 ... up to 30 minutes), keeping the last headlines.
+        """
+        import time
+        now = time.monotonic()
+        if now - self._last_try < max(MIN_INTERVAL_S, self._backoff):
+            return
+        self._last_try = now
         try:
             r = requests.get(RSS_URL, params={"q": RSS_QUERY, "hl": "en-US", "gl": "US", "ceid": "US:en"},
                              headers=HEADERS, timeout=20)
             r.raise_for_status()
             items = parse_rss(r.text)
         except Exception as exc:
+            self._backoff = min(MAX_BACKOFF_S, max(240.0, self._backoff * 2))
+            code = getattr(getattr(exc, "response", None), "status_code", None)
+            reason = "rate-limited by the news source" if code == 429 else "news source unreachable"
             with self.lock:
-                self.error = f"news fetch failed: {exc}"
-            log.warning(self.error)
+                self.error = f"{reason}; retrying in {int(self._backoff // 60)} min"
+            log.warning("news fetch failed (%s): %s", code, type(exc).__name__)
             return
+        self._backoff = 0.0
         with self.lock:
             self.items = items
             self.updated = datetime.now(timezone.utc)

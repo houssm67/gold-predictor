@@ -82,6 +82,23 @@
   #chart { width: 100%; height: 340px; display: block; }
   #chart text { fill: var(--faint); font: 11px var(--mono); }
 
+  .grid-mid { display: grid; grid-template-columns: 2.1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .grid-mid .chart-panel { margin-bottom: 0; }
+  .news-list { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; }
+  .news-list li { padding: 9px 0; border-bottom: 1px solid #1d242e; }
+  .news-list a { color: var(--text); text-decoration: none; }
+  .news-list a:hover { text-decoration: underline; }
+  .news-meta { display: flex; gap: 8px; align-items: center; color: var(--faint); font-size: 12px; margin-top: 3px; }
+  .sent { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 3px; letter-spacing: .3px; }
+  .sent.positive { color: var(--buy); background: var(--buy-bg); }
+  .sent.negative { color: var(--sell); background: var(--sell-bg); }
+  .sent.neutral { color: var(--muted); background: var(--panel-2); }
+  .mood { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin: 4px 0 6px; background: var(--panel-2); }
+  .mood span { height: 100%; }
+  .news-note { font-size: 12px; color: var(--faint); margin-bottom: 6px; }
+  .price.flash-up { color: var(--buy); } .price.flash-down { color: var(--sell); }
+  .price { transition: color .6s; }
+  .stream { font-size: 11px; color: var(--faint); }
   .grid-bottom { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px;
@@ -89,6 +106,7 @@
   td { padding: 6px 8px; border-bottom: 1px solid #1d242e; }
   td.r, th.r { text-align: right; }
   .scroll { max-height: 420px; overflow: auto; }
+  .scroll, .news-list { scrollbar-color: #2b3440 transparent; scrollbar-width: thin; }
   .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; letter-spacing: .4px; }
   .pill.BUY { color: var(--buy); background: var(--buy-bg); }
   .pill.SELL { color: var(--sell); background: var(--sell-bg); }
@@ -105,7 +123,7 @@
   .loading { padding: 80px 0; text-align: center; color: var(--muted); }
 
   @media (max-width: 980px) {
-    .grid-top, .grid-bottom { grid-template-columns: 1fr; }
+    .grid-top, .grid-mid, .grid-bottom { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -145,7 +163,78 @@ const MEANING = {
   HOLD: "No strong lean for the bar closing at {t}. The model's probability is in its usual middle range."
 };
 
-let state = null, lastSignalBar = null, alertsOn = false;
+let state = null, lastSignalBar = null, alertsOn = false, renderedKey = null;
+const live = { price: null, forming: null, mode: "none" };
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const ago = (iso) => {
+  const m = Math.max(0, Math.round((Date.now() - toLocal(iso).getTime()) / 60000));
+  return m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`;
+};
+
+function newsHtml(n) {
+  if (!n) return "";
+  const tot = n.items.length || 1, c = n.counts;
+  const mood = n.sentiment_model === "ready"
+    ? `<div class="mood" title="Headline mood"><span style="width:${c.positive / tot * 100}%;background:var(--buy)"></span>
+         <span style="width:${c.neutral / tot * 100}%;background:var(--faint)"></span>
+         <span style="width:${c.negative / tot * 100}%;background:var(--sell)"></span></div>
+       <div class="news-note">${c.positive} positive · ${c.neutral} neutral · ${c.negative} negative (FinBERT)</div>`
+    : `<div class="news-note">${n.sentiment_model === "loading" ? "Loading the sentiment model…" : "Sentiment model unavailable; headlines only."}</div>`;
+  const items = n.items.map((d) => `<li>
+      ${d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(d.title)}</a>` : esc(d.title)}
+      <div class="news-meta">${d.label ? `<span class="sent ${d.label}">${d.label}</span>` : ""}
+        <span>${esc(d.source)}</span><span>· ${ago(d.published)}</span></div></li>`).join("");
+  return `<section class="panel" aria-label="Gold news">
+    <div class="label">Gold news · last 24 h <span class="stream">${n.updated ? "updated " + hm(n.updated) : ""}</span></div>
+    ${mood}
+    ${n.error ? `<div class="news-note bad">${esc(n.error)}</div>` : ""}
+    <ul class="news-list">${items || '<li class="muted">No headlines yet.</li>'}</ul>
+    <div class="news-note" style="margin-top:8px">For context only: headlines are not inputs to the signal.</div>
+  </section>`;
+}
+
+/* ---- live price: Binance WebSocket kline stream, REST polling as fallback ---- */
+let ws = null, pollTimer = null;
+function startStream() {
+  try {
+    ws = new WebSocket("wss://stream.binance.com:9443/ws/paxgusdt@kline_15m");
+  } catch (e) { return startPolling(); }
+  const failTimer = setTimeout(() => { if (live.mode !== "stream") { try { ws.close(); } catch (e) {} startPolling(); } }, 8000);
+  ws.onmessage = (ev) => {
+    const k = JSON.parse(ev.data).k;
+    clearTimeout(failTimer);
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    live.mode = "stream";
+    live.forming = { t: new Date(k.t).toISOString(), o: +k.o, h: +k.h, l: +k.l, c: +k.c, closed: k.x };
+    setLivePrice(+k.c);
+  };
+  ws.onclose = () => { if (live.mode === "stream") live.mode = "none"; startPolling(); setTimeout(startStream, 15000); };
+}
+function startPolling() {
+  if (pollTimer) return;
+  live.mode = live.mode === "stream" ? "stream" : "poll";
+  const poll = async () => {
+    try { const r = await fetch("/api/ticker"); const j = await r.json(); if (j.price) setLivePrice(j.price); } catch (e) {}
+  };
+  poll(); pollTimer = setInterval(poll, 5000);
+}
+function setLivePrice(p) {
+  const prev = live.price; live.price = p;
+  const el = $("#live-price"); if (!el) return;
+  el.textContent = fmtPrice(p);
+  if (prev !== null && p !== prev) {
+    el.classList.remove("flash-up", "flash-down");
+    el.classList.add(p > prev ? "flash-up" : "flash-down");
+    setTimeout(() => el.classList.remove("flash-up", "flash-down"), 700);
+  }
+  if (state) {
+    const chg = p / state.current.close - 1, ce = $("#live-chg");
+    ce.className = "chg num " + (chg >= 0 ? "up" : "down");
+    ce.textContent = `${signed(chg, 3)} vs last close`;
+  }
+  $("#stream").textContent = live.mode === "stream" ? "· streaming" : live.mode === "poll" ? "· every 5 s" : "· connecting to stream…";
+  if (state && live.forming) drawChart(state.candles);
+}
 
 async function load(force = false) {
   try {
@@ -157,7 +246,8 @@ async function load(force = false) {
     if (!s.ready) return;
     maybeAlert(s);
     state = s;
-    render(s);
+    const key = `${s.last_refresh}|${s.news && s.news.updated}|${s.news && s.news.sentiment_model}`;
+    if (force || key !== renderedKey) { renderedKey = key; render(s); }
   } catch (e) {
     $("#conn").innerHTML = `<span class="dot err"></span>server unreachable`;
   }
@@ -217,10 +307,11 @@ function render(s) {
     </section>
 
     <section class="panel" aria-label="Price">
-      <div class="label">Last close</div>
-      <div class="price num">${fmtPrice(c.close)}</div>
-      <div class="chg num ${s.change_24h >= 0 ? "up" : "down"}">${signed(s.change_24h, 2)} · 24h</div>
+      <div class="label">Live price <span class="stream" id="stream">connecting…</span></div>
+      <div class="price num" id="live-price">${fmtPrice(live.price ?? c.close)}</div>
+      <div class="chg num" id="live-chg"></div>
       <dl class="kv">
+        <dt>Last 15-min close</dt><dd class="num">${fmtPrice(c.close)} <span class="muted">at ${hm(c.bar_close)}</span></dd>
         <dt>Next signal in</dt><dd class="num countdown" id="countdown">–</dd>
         <dt>Bar</dt><dd class="num">15 minutes</dd>
         <dt>Model</dt><dd>${m.name} · data to ${m.data_until.slice(0, 10)}</dd>
@@ -248,6 +339,7 @@ function render(s) {
     </section>
   </div>
 
+  <div class="grid-mid">
   <section class="panel chart-panel" aria-label="Last 24 hours">
     <div class="chart-head">
       <div class="label" style="margin:0">Last 24 hours · 15-minute candles</div>
@@ -255,6 +347,8 @@ function render(s) {
     </div>
     <svg id="chart" role="img" aria-label="Candlestick chart of the last 24 hours with signals"></svg>
   </section>
+  ${newsHtml(s.news)}
+  </div>
 
   <div class="grid-bottom">
     <section class="panel" aria-label="Signal history">
@@ -296,6 +390,7 @@ function render(s) {
     </section>
   </div>`;
   drawChart(s.candles);
+  if (live.price !== null) setLivePrice(live.price);
   tick();
 }
 
@@ -315,8 +410,11 @@ function btRow(name, b) {
     <td class="r num">${pct(b.max_drawdown)}</td><td class="r num">${Math.round(b.n_trades).toLocaleString()}</td></tr>`;
 }
 
-function drawChart(candles) {
-  const svg = $("#chart");
+function drawChart(base) {
+  const svg = $("#chart"); if (!svg) return;
+  let candles = base;
+  const f = live.forming, lastT = toLocal(base[base.length - 1].t).getTime();
+  if (f && new Date(f.t).getTime() > lastT) candles = [...base.slice(1), { ...f, forming: true }];
   const W = svg.clientWidth || 1200, H = 340, padL = 8, padR = 70, padT = 18, padB = 26;
   const lo = Math.min(...candles.map(c => c.l)), hi = Math.max(...candles.map(c => c.h));
   const span = (hi - lo) || 1, yMin = lo - span * .08, yMax = hi + span * .08;
@@ -340,7 +438,9 @@ function drawChart(candles) {
     const up = c.c >= c.o, col = up ? "var(--buy)" : "var(--sell)";
     const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
     g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width="1"/>`;
-    g += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${col}" opacity="${up ? .85 : .9}"/>`;
+    g += c.forming
+      ? `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="none" stroke="${col}" stroke-dasharray="2 2"><title>Forming bar (not closed yet)</title></rect>`
+      : `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${col}" opacity="${up ? .85 : .9}"/>`;
     if (c.sig === "BUY") {
       const yy = y(c.l) + 7; g += `<path d="M${x(i)} ${yy} l4 7 h-8 z" fill="var(--buy)"><title>BUY · ${hm(c.t)}</title></path>`;
     } else if (c.sig === "SELL") {
@@ -378,7 +478,10 @@ $("#alerts").onclick = async () => {
 window.addEventListener("resize", () => state && drawChart(state.candles));
 setInterval(tick, 1000);
 setInterval(() => load(false), 20000);
-load(false);
+load(false).then(async () => {
+  try { const j = await (await fetch("/api/ticker")).json(); if (j.price && live.price === null) setLivePrice(j.price); } catch (e) {}
+});
+startStream();
 </script>
 </body>
 </html>

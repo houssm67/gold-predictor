@@ -20,11 +20,13 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
+import requests
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import collect, config
 from . import intraday as I
+from .news_live import NewsFeed
 
 log = logging.getLogger("live")
 LIVE_DIR = config.ROOT / "data" / "live"
@@ -175,6 +177,8 @@ def seconds_to_next_refresh(now: datetime | None = None) -> float:
 
 
 ENGINE: Engine | None = None
+NEWS: NewsFeed | None = None
+NEWS_EVERY_S = 300  # headlines every 5 minutes
 
 
 async def _scheduler() -> None:
@@ -183,14 +187,22 @@ async def _scheduler() -> None:
         await asyncio.to_thread(ENGINE.refresh)
 
 
+async def _news_loop() -> None:
+    while True:
+        await asyncio.to_thread(NEWS.refresh)
+        await asyncio.sleep(NEWS_EVERY_S)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global ENGINE
+    global ENGINE, NEWS
+    NEWS = NewsFeed()
     ENGINE = await asyncio.to_thread(Engine)
     await asyncio.to_thread(ENGINE.refresh)
-    task = asyncio.create_task(_scheduler())
+    tasks = [asyncio.create_task(_scheduler()), asyncio.create_task(_news_loop())]
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="PAXG 15-minute signal", lifespan=lifespan)
@@ -203,10 +215,24 @@ def index() -> FileResponse:
 
 @app.get("/api/state")
 def api_state() -> JSONResponse:
-    return JSONResponse(ENGINE.state())
+    return JSONResponse({**ENGINE.state(), "news": NEWS.state()})
+
+
+@app.get("/api/ticker")
+def api_ticker() -> JSONResponse:
+    """Fallback live price (the page normally streams it straight from Binance)."""
+    try:
+        r = requests.get("https://api.binance.com/api/v3/ticker/price",
+                         params={"symbol": config.SYMBOL}, timeout=10)
+        r.raise_for_status()
+        return JSONResponse({"price": float(r.json()["price"]),
+                             "time": datetime.now(timezone.utc).isoformat()})
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
 
 
 @app.post("/api/refresh")
 async def api_refresh() -> JSONResponse:
     await asyncio.to_thread(ENGINE.refresh)
-    return JSONResponse(ENGINE.state())
+    await asyncio.to_thread(NEWS.refresh)
+    return JSONResponse({**ENGINE.state(), "news": NEWS.state()})

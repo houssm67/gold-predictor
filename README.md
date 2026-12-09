@@ -29,7 +29,9 @@ python dashboard.py
 This opens <http://127.0.0.1:8050>. Every 15 minutes (8 s after each Binance bar closes) it pulls the latest PAXG/USDT bars from Binance's public API and shows:
 
 - a **BUY / SELL / HOLD** signal for the next bar, with the model's probability that it closes up;
-- a 24-hour candle chart with past signals marked;
+- the **live price, updated every second** from Binance's WebSocket stream (falls back to polling every 5 s if the stream is blocked);
+- a 24-hour candle chart with past signals marked; the current, still-forming bar is drawn dashed and moves live;
+- **gold news from the last 24 hours** (Google News RSS, refreshed every 5 minutes), each headline tagged positive / neutral / negative by FinBERT. For context only: news is not an input to the signal;
 - recent signals with ✓/✗ once the next bar has closed;
 - a live track record (only bars the model never saw);
 - **edge vs. cost**: the measured gain per signal next to Binance's fee.
@@ -99,6 +101,7 @@ run_all.py            one command for the whole daily pipeline
 dashboard.py          live 15-minute signal dashboard (FastAPI + app/index.html)
 src/intraday.py       15-minute features, model, signals, evaluation
 src/live_app.py       live engine: refresh every 15 min, signal log, JSON API
+src/news_live.py      live gold headlines (Google News RSS) + FinBERT tags
 models/               saved 15-minute model + metrics (intraday_meta.json)
 src/config.py         paths, symbols, FRED series, split dates, fee
 src/collect.py        Binance klines, FRED, GDELT timeline/headlines, FinBERT

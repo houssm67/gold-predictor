@@ -61,3 +61,6 @@ Choices made while building the project without asking the owner, with the reaso
 | I8 | Local FastAPI app plus one static HTML page with a hand-drawn SVG chart (no CDN). | Works offline apart from Binance; nothing to build; no third-party scripts. |
 | I9 | 15-minute cache saved as gzip CSV, not Parquet. | Windows Smart App Control blocks pyarrow's Parquet DLL on this machine. |
 | I10 | The refresh runs 8 seconds after each 15-minute boundary. | Gives Binance time to finalise the bar, so the "closed" bar is truly closed. |
+| I11 | Live price: the browser connects directly to Binance's public `paxgusdt@kline_15m` WebSocket. If no message arrives within 8 s, it polls the server's `/api/ticker` every 5 s. | Second-by-second price with no server load; the fallback covers networks that block WebSockets. |
+| I12 | Live news from Google News RSS (no key, minutes-fresh) instead of GDELT. Refreshed every 5 minutes, deduplicated by title, tagged with FinBERT (±0.25 cut-off on P(pos) − P(neg)). | GDELT's rate limit made it unusable for live polling. Headlines are shown for context only and are **not** model inputs, because news did not help even the daily model. |
+| I13 | Headline text is HTML-escaped in the page, and only `http(s)` links are kept. | Headlines come from third-party sites; this prevents script injection through a crafted title or link. |

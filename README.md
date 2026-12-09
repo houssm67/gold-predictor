@@ -20,6 +20,26 @@ The leakage tests pass, and no result came near the 60% accuracy that would sugg
 
 ![equity](reports/equity_walkforward.png)
 
+## Live 15-minute dashboard
+
+```powershell
+python dashboard.py
+```
+
+This opens <http://127.0.0.1:8050>. Every 15 minutes (8 s after each Binance bar closes) it pulls the latest PAXG/USDT bars from Binance's public API and shows:
+
+- a **BUY / SELL / HOLD** signal for the next bar, with the model's probability that it closes up;
+- a 24-hour candle chart with past signals marked;
+- recent signals with ✓/✗ once the next bar has closed;
+- a live track record (only bars the model never saw);
+- **edge vs. cost**: the measured gain per signal next to Binance's fee.
+
+Click **Enable alerts** for a browser notification and a beep on each new BUY or SELL. Add `--retrain` to download the latest 15-minute bars and retrain before starting (about 4 minutes).
+
+> **Read before using the signals.** On 2026 test data the signals were right about 52% of the time, which is statistically above chance. But the average gain per signal (≈0.2 bp) is about **100× smaller than the 0.1% + 0.1% Binance fee**. Trading every signal would have lost nearly everything; see REPORT.md §10. Treat it as a research display, not a trading system.
+
+![dashboard](reports/dashboard.jpg)
+
 ## Install
 
 Python 3.10+ (developed on 3.14).
@@ -75,7 +95,11 @@ This crawls gold headlines from GDELT and scores them with `ProsusAI/finbert`. G
 ## Layout
 
 ```
-run_all.py            one command for the whole pipeline
+run_all.py            one command for the whole daily pipeline
+dashboard.py          live 15-minute signal dashboard (FastAPI + app/index.html)
+src/intraday.py       15-minute features, model, signals, evaluation
+src/live_app.py       live engine: refresh every 15 min, signal log, JSON API
+models/               saved 15-minute model + metrics (intraday_meta.json)
 src/config.py         paths, symbols, FRED series, split dates, fee
 src/collect.py        Binance klines, FRED, GDELT timeline/headlines, FinBERT
 src/features.py       causal features (price, macro lagged 1d, news lagged 1d) + label

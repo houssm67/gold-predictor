@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PAXG/USDT · 15-minute signal</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #151b23; --panel-2: #1b222c; --line: #262f3b;
+    --text: #e6edf3; --muted: #8b96a5; --faint: #5b6675;
+    --buy: #2fbf71; --buy-bg: rgba(47,191,113,.12);
+    --sell: #f0574a; --sell-bg: rgba(240,87,74,.12);
+    --hold: #d4a72c; --hold-bg: rgba(212,167,44,.12);
+    --gold: #e3b341;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 24px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+           flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; align-items: baseline; gap: 12px; }
+  .brand h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: .2px; }
+  .brand h1 span { color: var(--gold); }
+  .brand small { color: var(--muted); }
+  .status { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--buy); display: inline-block;
+         margin-right: 6px; box-shadow: 0 0 0 3px rgba(47,191,113,.18); }
+  .dot.err { background: var(--sell); box-shadow: 0 0 0 3px rgba(240,87,74,.18); }
+  button { background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+           border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  button:hover { border-color: var(--faint); }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  button.on { border-color: var(--buy); color: var(--buy); }
+
+  .grid-top { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* signal card */
+  .signal { display: flex; flex-direction: column; gap: 12px; }
+  .sig-row { display: flex; align-items: center; gap: 16px; }
+  .badge { font-size: 34px; font-weight: 750; letter-spacing: 1px; padding: 6px 18px; border-radius: 8px; }
+  .badge.BUY { color: var(--buy); background: var(--buy-bg); }
+  .badge.SELL { color: var(--sell); background: var(--sell-bg); }
+  .badge.HOLD { color: var(--hold); background: var(--hold-bg); }
+  .sig-meta { color: var(--muted); font-size: 13px; }
+  .sig-meta b { color: var(--text); font-weight: 600; }
+  .meter { position: relative; height: 10px; border-radius: 5px; margin: 6px 0 4px;
+           background: linear-gradient(90deg, var(--sell-bg), var(--panel-2) 40%, var(--panel-2) 60%, var(--buy-bg)); }
+  .meter .zone { position: absolute; top: 0; bottom: 0; }
+  .meter .tick { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--faint); }
+  .meter .needle { position: absolute; top: -5px; width: 4px; height: 20px; border-radius: 2px;
+                   background: var(--text); transform: translateX(-2px); transition: left .4s; }
+  .meter-scale { display: flex; justify-content: space-between; color: var(--faint); font-size: 11px; }
+  .meaning { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+
+  /* price card */
+  .price { font-size: 30px; font-weight: 650; }
+  .chg.up { color: var(--buy); } .chg.down { color: var(--sell); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-top: 12px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; }
+  .countdown { font-size: 22px; font-weight: 600; }
+
+  /* edge card */
+  .edge-bars { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; }
+  .eb-label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+  .eb-track { height: 12px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+  .eb-fill { height: 100%; border-radius: 3px; }
+  .warn { margin-top: 12px; font-size: 13px; color: #f2c26b; background: rgba(212,167,44,.08);
+          border: 1px solid rgba(212,167,44,.25); border-radius: 6px; padding: 8px 10px; }
+
+  /* chart */
+  .chart-panel { margin-bottom: 14px; }
+  .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 0; height: 0; margin-right: 5px; vertical-align: middle; }
+  .tri-up { border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid var(--buy); }
+  .tri-dn { border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 8px solid var(--sell); }
+  #chart { width: 100%; height: 340px; display: block; }
+  #chart text { fill: var(--faint); font: 11px var(--mono); }
+
+  .grid-bottom { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px; padding: 6px 8px;
+       border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  td { padding: 6px 8px; border-bottom: 1px solid #1d242e; }
+  td.r, th.r { text-align: right; }
+  .scroll { max-height: 420px; overflow: auto; }
+  .pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 4px; letter-spacing: .4px; }
+  .pill.BUY { color: var(--buy); background: var(--buy-bg); }
+  .pill.SELL { color: var(--sell); background: var(--sell-bg); }
+  .pill.HOLD { color: var(--muted); background: var(--panel-2); }
+  .ok { color: var(--buy); } .bad { color: var(--sell); } .muted { color: var(--muted); }
+  .tag { font-size: 10px; color: var(--faint); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 6px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--panel-2); border-radius: 8px; padding: 10px 12px; }
+  .stat .v { font-size: 20px; font-weight: 650; }
+  .stat .s { color: var(--muted); font-size: 12px; }
+  h3 { font-size: 13px; font-weight: 600; margin: 16px 0 8px; color: var(--text); }
+  footer { margin-top: 22px; color: var(--faint); font-size: 12px; line-height: 1.6; }
+  .loading { padding: 80px 0; text-align: center; color: var(--muted); }
+
+  @media (max-width: 980px) {
+    .grid-top, .grid-bottom { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1><span>PAXG</span>/USDT · 15-minute signal</h1>
+      <small>gold-backed token · Binance</small>
+    </div>
+    <div class="status">
+      <span id="conn"><span class="dot"></span>connecting…</span>
+      <button id="alerts" type="button" aria-pressed="false">Enable alerts</button>
+      <button id="refresh" type="button">Refresh now</button>
+    </div>
+  </header>
+
+  <div id="app"><div class="loading">Loading the latest bars from Binance…</div></div>
+
+  <footer>
+    Research tool, <b>not financial advice</b>. Signals come from a statistical model of the next 15-minute bar;
+    they are right only slightly more often than a coin flip and their average edge is far smaller than trading fees.
+    Nothing here places orders. Past performance does not predict future results.
+  </footer>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const fmtPrice = (x) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+const signed = (x, d = 1) => (x >= 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
+const toLocal = (iso) => new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
+const hm = (iso) => toLocal(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const MEANING = {
+  BUY: "The model leans <b>up</b> for the bar closing at {t}. Its probability is in the top 20% of what it usually outputs.",
+  SELL: "The model leans <b>down</b> for the bar closing at {t}. Its probability is in the bottom 20% of what it usually outputs.",
+  HOLD: "No strong lean for the bar closing at {t}. The model's probability is in its usual middle range."
+};
+
+let state = null, lastSignalBar = null, alertsOn = false;
+
+async function load(force = false) {
+  try {
+    const r = await fetch(force ? "/api/refresh" : "/api/state", { method: force ? "POST" : "GET" });
+    const s = await r.json();
+    $("#conn").innerHTML = s.error
+      ? `<span class="dot err"></span>${s.error}`
+      : `<span class="dot"></span>live · updated ${s.last_refresh ? hm(s.last_refresh) : "–"}`;
+    if (!s.ready) return;
+    maybeAlert(s);
+    state = s;
+    render(s);
+  } catch (e) {
+    $("#conn").innerHTML = `<span class="dot err"></span>server unreachable`;
+  }
+}
+
+function maybeAlert(s) {
+  const c = s.current;
+  if (lastSignalBar && c.bar_open !== lastSignalBar && alertsOn && c.signal !== "HOLD") {
+    if (Notification.permission === "granted") {
+      new Notification(`PAXG ${c.signal} signal`, {
+        body: `P(up) ${pct(c.p_up)} · price ${fmtPrice(c.close)} · valid until ${hm(c.valid_until)}`
+      });
+    }
+    beep(c.signal === "BUY" ? 880 : 440);
+  }
+  lastSignalBar = c.bar_open;
+}
+
+function beep(freq) {
+  try {
+    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(0.15, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    o.start(); o.stop(ctx.currentTime + 0.4);
+  } catch (e) {}
+}
+
+function render(s) {
+  const c = s.current, m = s.model, th = s.thresholds;
+  const q = m.signal_quality, bt = m.backtest;
+  const buyEdge = q.BUY.avg_move_bps, fee = q.round_trip_fee_bps;
+  const scale = Math.max(fee, buyEdge) * 1.05;
+  const lr = s.live_record;
+  const lrRate = (o) => o.n ? `${pct(o.hit_rate)} <span class="muted" style="font-size:13px">of ${o.n}</span>` : `<span class="muted" style="font-size:14px;font-weight:400">no signals yet</span>`;
+
+  $("#app").innerHTML = `
+  <div class="grid-top">
+    <section class="panel signal" aria-label="Current signal">
+      <div class="label">Signal for the next bar</div>
+      <div class="sig-row">
+        <div class="badge ${c.signal}">${c.signal}</div>
+        <div class="sig-meta">
+          P(up) <b class="num">${pct(c.p_up)}</b><br>
+          valid until <b>${hm(c.valid_until)}</b> · bar closed ${hm(c.bar_close)}
+        </div>
+      </div>
+      <div>
+        <div class="meter" role="img" aria-label="Probability of up ${pct(c.p_up)}">
+          <span class="tick" style="left:${th.sell_below * 100}%"></span>
+          <span class="tick" style="left:${th.buy_above * 100}%"></span>
+          <span class="needle" style="left:${Math.min(99.5, Math.max(.5, c.p_up * 100))}%"></span>
+        </div>
+        <div class="meter-scale"><span>0%</span><span>SELL ≤ ${pct(th.sell_below)}</span>
+          <span>BUY ≥ ${pct(th.buy_above)}</span><span>100%</span></div>
+      </div>
+      <div class="meaning">${MEANING[c.signal].replace("{t}", hm(c.valid_until))}</div>
+    </section>
+
+    <section class="panel" aria-label="Price">
+      <div class="label">Last close</div>
+      <div class="price num">${fmtPrice(c.close)}</div>
+      <div class="chg num ${s.change_24h >= 0 ? "up" : "down"}">${signed(s.change_24h, 2)} · 24h</div>
+      <dl class="kv">
+        <dt>Next signal in</dt><dd class="num countdown" id="countdown">–</dd>
+        <dt>Bar</dt><dd class="num">15 minutes</dd>
+        <dt>Model</dt><dd>${m.name} · data to ${m.data_until.slice(0, 10)}</dd>
+      </dl>
+    </section>
+
+    <section class="panel" aria-label="Edge versus cost">
+      <div class="label">Edge vs. cost per trade</div>
+      <div class="edge-bars">
+        <div>
+          <div class="eb-label"><span>Avg. gain per BUY signal (test)</span><span class="num">${buyEdge.toFixed(2)} bp</span></div>
+          <div class="eb-track"><div class="eb-fill" style="width:${Math.max(.6, buyEdge / scale * 100)}%;background:var(--buy)"></div></div>
+        </div>
+        <div>
+          <div class="eb-label"><span>Binance fee, buy + sell (0.1% each)</span><span class="num">${fee.toFixed(0)} bp</span></div>
+          <div class="eb-track"><div class="eb-fill" style="width:${fee / scale * 100}%;background:var(--sell)"></div></div>
+        </div>
+        <div>
+          <div class="eb-label"><span>Typical 15-min move</span><span class="num">${m.median_abs_move_bps.toFixed(1)} bp</span></div>
+          <div class="eb-track"><div class="eb-fill" style="width:${m.median_abs_move_bps / scale * 100}%;background:var(--faint)"></div></div>
+        </div>
+      </div>
+      <div class="warn">Fees are about <b>${Math.round(fee / buyEdge)}×</b> the average edge.
+        Trading every signal at 0.1% fees lost ${signed(bt.signals_with_fees.total_return, 0)} in the test period.</div>
+    </section>
+  </div>
+
+  <section class="panel chart-panel" aria-label="Last 24 hours">
+    <div class="chart-head">
+      <div class="label" style="margin:0">Last 24 hours · 15-minute candles</div>
+      <div class="legend"><span><i class="tri-up"></i>BUY signal</span><span><i class="tri-dn"></i>SELL signal</span></div>
+    </div>
+    <svg id="chart" role="img" aria-label="Candlestick chart of the last 24 hours with signals"></svg>
+  </section>
+
+  <div class="grid-bottom">
+    <section class="panel" aria-label="Signal history">
+      <div class="label">Recent signals</div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Bar closed</th><th class="r">Price</th><th class="r">P(up)</th><th>Signal</th><th>Next bar</th><th>Result</th></tr></thead>
+          <tbody>${s.history.map(rowHtml).join("")}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Track record">
+      <div class="label">Live track record</div>
+      <p class="muted" style="margin:-4px 0 10px;font-size:12px">Bars closed after ${hm(lr.since)} on ${toLocal(lr.since).toLocaleDateString()}, which the model never saw. Fills in as each new bar closes.</p>
+      <div class="stats">
+        <div class="stat"><div class="v num">${lrRate(lr.BUY)}</div><div class="s">BUY right (next bar up)</div></div>
+        <div class="stat"><div class="v num">${lrRate(lr.SELL)}</div><div class="s">SELL right (next bar down)</div></div>
+      </div>
+      <h3>Tested on ${m.test_period[0].slice(0, 10)} → ${m.test_period[1].slice(0, 10)} (${m.n_test.toLocaleString()} bars)</h3>
+      <table>
+        <tbody>
+          <tr><td>Direction accuracy</td><td class="r num">${pct(m.test_accuracy)}</td></tr>
+          <tr><td class="muted">Coin flip would land in</td><td class="r num muted">${pct(m.coin_flip_band[0])} – ${pct(m.coin_flip_band[1])}</td></tr>
+          <tr><td>BUY signals right</td><td class="r num">${pct(q.BUY.hit_rate)} <span class="muted">of ${q.BUY.count.toLocaleString()}</span></td></tr>
+          <tr><td>SELL signals right</td><td class="r num">${pct(q.SELL.hit_rate)} <span class="muted">of ${q.SELL.count.toLocaleString()}</span></td></tr>
+          <tr><td>Walk-forward accuracy</td><td class="r num">${pct(m.walk_forward_accuracy)}</td></tr>
+        </tbody>
+      </table>
+      <h3>Backtest, same period (buy on BUY, otherwise in cash)</h3>
+      <table>
+        <thead><tr><th></th><th class="r">Return</th><th class="r">Max drawdown</th><th class="r">Trades</th></tr></thead>
+        <tbody>
+          ${btRow("Buy & hold", bt.buy_and_hold)}
+          ${btRow("Signals, no fees", bt.signals_no_fees)}
+          ${btRow("Signals, 0.1% fees", bt.signals_with_fees)}
+        </tbody>
+      </table>
+    </section>
+  </div>`;
+  drawChart(s.candles);
+  tick();
+}
+
+function rowHtml(h) {
+  const res = h.correct === null ? `<span class="muted">${h.signal === "HOLD" ? "–" : h.outcome === "flat" ? "no move" : "pending"}</span>`
+    : h.correct ? `<span class="ok">✓ right</span>` : `<span class="bad">✗ wrong</span>`;
+  const out = h.outcome ? (h.outcome === "up" ? "▲ up" : h.outcome === "down" ? "▼ down" : "– flat") : "…";
+  const closeT = new Date(toLocal(h.bar_open).getTime() + 15 * 60000).toISOString();
+  return `<tr><td class="num">${hm(closeT)}${h.out_of_sample ? "" : '<span class="tag" title="Bar inside the training data">in-sample</span>'}</td>
+    <td class="r num">${fmtPrice(h.close)}</td><td class="r num">${pct(h.p_up)}</td>
+    <td><span class="pill ${h.signal}">${h.signal}</span></td><td>${out}</td><td>${res}</td></tr>`;
+}
+
+function btRow(name, b) {
+  const cls = b.total_return >= 0 ? "ok" : "bad";
+  return `<tr><td>${name}</td><td class="r num ${cls}">${signed(b.total_return)}</td>
+    <td class="r num">${pct(b.max_drawdown)}</td><td class="r num">${Math.round(b.n_trades).toLocaleString()}</td></tr>`;
+}
+
+function drawChart(candles) {
+  const svg = $("#chart");
+  const W = svg.clientWidth || 1200, H = 340, padL = 8, padR = 70, padT = 18, padB = 26;
+  const lo = Math.min(...candles.map(c => c.l)), hi = Math.max(...candles.map(c => c.h));
+  const span = (hi - lo) || 1, yMin = lo - span * .08, yMax = hi + span * .08;
+  const n = candles.length, step = (W - padL - padR) / n, bw = Math.max(2, step * .62);
+  const y = (v) => padT + (yMax - v) / (yMax - yMin) * (H - padT - padB);
+  const x = (i) => padL + step * i + step / 2;
+  let g = "";
+  for (let k = 0; k <= 4; k++) {
+    const v = yMin + (yMax - yMin) * k / 4, yy = y(v);
+    g += `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="#1f2731"/>`;
+    g += `<text x="${W - padR + 8}" y="${yy + 4}">${fmtPrice(v)}</text>`;
+  }
+  candles.forEach((c, i) => {
+    const t = toLocal(c.t);
+    if (t.getMinutes() === 0 && t.getHours() % 4 === 0) {
+      g += `<line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${H - padB}" stroke="#1a212a"/>`;
+      g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</text>`;
+    }
+  });
+  candles.forEach((c, i) => {
+    const up = c.c >= c.o, col = up ? "var(--buy)" : "var(--sell)";
+    const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
+    g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}" stroke-width="1"/>`;
+    g += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${Math.max(1, bot - top)}" fill="${col}" opacity="${up ? .85 : .9}"/>`;
+    if (c.sig === "BUY") {
+      const yy = y(c.l) + 7; g += `<path d="M${x(i)} ${yy} l4 7 h-8 z" fill="var(--buy)"><title>BUY · ${hm(c.t)}</title></path>`;
+    } else if (c.sig === "SELL") {
+      const yy = y(c.h) - 7; g += `<path d="M${x(i)} ${yy} l4 -7 h-8 z" fill="var(--sell)"><title>SELL · ${hm(c.t)}</title></path>`;
+    }
+  });
+  const last = candles[n - 1], ly = y(last.c);
+  g += `<line x1="${padL}" x2="${W - padR}" y1="${ly}" y2="${ly}" stroke="var(--gold)" stroke-dasharray="3 3" opacity=".6"/>`;
+  g += `<rect x="${W - padR + 2}" y="${ly - 9}" width="${padR - 4}" height="18" rx="3" fill="var(--gold)"/>`;
+  g += `<text x="${W - padR + 8}" y="${ly + 4}" style="fill:#0d1117;font-weight:600">${fmtPrice(last.c)}</text>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = g;
+}
+
+function tick() {
+  if (!state) return;
+  const el = $("#countdown"); if (!el) return;
+  const next = toLocal(state.current.valid_until).getTime() + 8000 - Date.now();
+  if (next <= 0) { el.textContent = "updating…"; return; }
+  const mm = Math.floor(next / 60000), ss = Math.floor(next % 60000 / 1000);
+  el.textContent = `${mm}:${String(ss).padStart(2, "0")}`;
+}
+
+$("#refresh").onclick = () => load(true);
+$("#alerts").onclick = async () => {
+  if (!alertsOn && "Notification" in window && Notification.permission === "default") {
+    await Notification.requestPermission();
+  }
+  alertsOn = !alertsOn;
+  $("#alerts").classList.toggle("on", alertsOn);
+  $("#alerts").setAttribute("aria-pressed", alertsOn);
+  $("#alerts").textContent = alertsOn ? "Alerts on" : "Enable alerts";
+  if (alertsOn) beep(660);
+};
+window.addEventListener("resize", () => state && drawChart(state.candles));
+setInterval(tick, 1000);
+setInterval(() => load(false), 20000);
+load(false);
+</script>
+</body>
+</html>

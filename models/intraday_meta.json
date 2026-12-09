@@ -1,0 +1,168 @@
+{
+  "trained_at": "2026-12-09T13:35:23+00:00",
+  "data_until": "2026-12-09 13:00:00",
+  "interval": "15m",
+  "symbol": "PAXGUSDT",
+  "features": [
+    "ret_1",
+    "ret_2",
+    "ret_5",
+    "ret_10",
+    "ret_20",
+    "sma5_20_ratio",
+    "sma10_50_ratio",
+    "sma5_above_20",
+    "close_sma20",
+    "close_sma50",
+    "ema12_26_ratio",
+    "rsi_14",
+    "macd",
+    "macd_hist",
+    "bb_pctb",
+    "bb_width",
+    "atr_14_pct",
+    "vol_10",
+    "vol_20",
+    "hl_range",
+    "volume_chg_1",
+    "volume_rel_20",
+    "ret_4",
+    "ret_96",
+    "vol_96",
+    "vol_ratio",
+    "taker_buy_share",
+    "taker_buy_share_4",
+    "flat_bar",
+    "flat_share_16",
+    "tod_sin",
+    "tod_cos",
+    "weekend"
+  ],
+  "model": "logreg",
+  "params": {
+    "C": 0.1
+  },
+  "grid_results": {
+    "logreg {\"C\": 0.001}": {
+      "val_auc": 0.5248518960132671
+    },
+    "logreg {\"C\": 0.01}": {
+      "val_auc": 0.5253601750443301
+    },
+    "logreg {\"C\": 0.1}": {
+      "val_auc": 0.525548452621155
+    },
+    "xgboost {\"max_depth\": 2}": {
+      "val_auc": 0.5238224485976569
+    },
+    "xgboost {\"max_depth\": 4}": {
+      "val_auc": 0.5233719590493812
+    }
+  },
+  "thresholds": {
+    "sell_below": 0.4349996723142847,
+    "buy_above": 0.5818994340532578
+  },
+  "periods": {
+    "train": [
+      "2023-01-02 00:00:00",
+      "2025-06-30 23:45:00"
+    ],
+    "val": [
+      "2025-07-01 00:00:00",
+      "2025-12-31 23:45:00"
+    ],
+    "test": [
+      "2026-01-01 00:00:00",
+      "2026-12-09 13:00:00"
+    ]
+  },
+  "test": {
+    "accuracy": 0.5110331771205114,
+    "balanced_acc": 0.5113938596193743,
+    "f1": 0.5559094624686417,
+    "roc_auc": 0.5177996982396327,
+    "tn": 6605,
+    "fp": 9562,
+    "fn": 6193,
+    "tp": 9861,
+    "n": 32221,
+    "coin_flip_band": [
+      0.49454045351348974,
+      0.5054595464865103
+    ]
+  },
+  "test_baselines": {
+    "always_up_accuracy": 0.49824648521150805,
+    "prev_bar_direction_accuracy": 0.4942118494149778,
+    "opposite_prev_bar_accuracy": 0.5057881505850222
+  },
+  "test_signal_quality": {
+    "BUY": {
+      "count": 6410,
+      "hit_rate": 0.5241412062687985,
+      "avg_move_bps": 0.16626780485955703
+    },
+    "SELL": {
+      "count": 4582,
+      "hit_rate": 0.5234305923961097,
+      "avg_move_bps": -0.028115523181443097
+    },
+    "HOLD": {
+      "count": 21893
+    },
+    "round_trip_fee_bps": 20.0
+  },
+  "walk_forward": {
+    "accuracy": 0.5138961719979025,
+    "balanced_acc": 0.5131762959787083,
+    "f1": 0.5482456140350878,
+    "roc_auc": 0.5210340061135842,
+    "tn": 10855,
+    "fp": 13684,
+    "fn": 10418,
+    "tp": 14625,
+    "n": 49582
+  },
+  "walk_forward_signal_quality": {
+    "BUY": {
+      "count": 7985,
+      "hit_rate": 0.5426071519147857,
+      "avg_move_bps": 0.27586103287830727
+    },
+    "SELL": {
+      "count": 7161,
+      "hit_rate": 0.5155807365439093,
+      "avg_move_bps": 0.018639073136086717
+    },
+    "HOLD": {
+      "count": 35403
+    },
+    "round_trip_fee_bps": 20.0
+  },
+  "test_backtest": {
+    "buy_and_hold": {
+      "total_return": -0.13596385345074602,
+      "sharpe": -0.39591966948055896,
+      "max_drawdown": -0.3900798908738107,
+      "n_trades": 1.0,
+      "exposure": 1.0
+    },
+    "signals_with_fees": {
+      "total_return": -0.9988573407472735,
+      "sharpe": -41.304827331623606,
+      "max_drawdown": -0.9988573407472735,
+      "n_trades": 6866.0,
+      "exposure": 0.19492169682225938
+    },
+    "signals_no_fees": {
+      "total_return": 0.09977809509206303,
+      "sharpe": 0.7263681633989112,
+      "max_drawdown": -0.1222898133876208,
+      "n_trades": 6866.0,
+      "exposure": 0.19492169682225938
+    }
+  },
+  "flat_next_bar_share": 0.17559433154925083,
+  "median_abs_move_bps": 4.982561036372957
+}

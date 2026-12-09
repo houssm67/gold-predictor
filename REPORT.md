@@ -148,3 +148,33 @@ The full table is in `reports/backtest_walkforward.csv`; equity curves are `repo
 1. Collect FinBERT headlines slowly over days (or ask GDELT for bulk access), then re-run with `--finbert-news`.
 2. Test the one-day mean-reversion hypothesis **on data after 2026-12-08 only**.
 3. Try a weekly horizon, or predict volatility instead of direction.
+
+## 10. Follow-up: 15-minute signal and live dashboard
+
+Added after the daily study, for traders who want a signal every 15 minutes. Code: `src/intraday.py` (model) and `src/live_app.py` + `app/index.html` (dashboard). Numbers come from `models/intraday_meta.json`.
+
+**Setup.** 138k closed 15-minute PAXG/USDT bars (2023-01 → 2026-12). The 27 features are the daily strategy features (windows counted in bars), plus 1-hour and 1-day returns and volatility, taker-buy share (aggressive buyers vs sellers), share of bars with no price change, and time of day / weekend. Label: is the next bar's close above this bar's close? Bars whose next close is unchanged (17.6% of bars) are left out of training and accuracy, but stay in the backtest. Split: train 2023-01 → 2025-06 (87k bars), validation 2025-H2 (18k), test 2026-01 → 2026-12-09 (33k). Logistic regression (C=0.1) won on validation AUC (0.5255 vs XGBoost's 0.5238). Macro and news are not used: they change once a day and carry no 15-minute information.
+
+**Signals.** BUY when P(up) is in the top 20% of the validation-period predictions (≥ 58.2%), SELL in the bottom 20% (≤ 43.5%), HOLD otherwise. The thresholds were fixed on validation, before the test set was touched.
+
+| Test period 2026 (32,221 moving bars) | Value |
+|---|---:|
+| Direction accuracy | **51.1%** (coin-flip band 49.5–50.5%) |
+| ROC-AUC | 0.518 |
+| Walk-forward accuracy (2025-07 → 2026-12, monthly refits, 49.6k bars) | 51.4% (AUC 0.521) |
+| Always up / previous-bar direction / opposite of previous bar | 49.8% / 49.4% / 50.6% |
+| BUY signals right | 52.4% of 6,410 |
+| SELL signals right | 52.3% of 4,582 |
+| Average next-bar move after a BUY | **+0.17 bp** (0.0017%) |
+| Binance round-trip fee (0.1% + 0.1%) | **20 bp** |
+| Median 15-minute move | 5.0 bp |
+
+| Backtest, test period | Return | Max drawdown | Trades |
+|---|---:|---:|---:|
+| Buy & hold | −13.6% | −39.0% | 1 |
+| Long on BUY, else cash, **no fees** | +10.0% | −12.2% | 6,866 |
+| Same, **0.1% fees** | **−99.9%** | −99.9% | 6,866 |
+
+**Reading.** Unlike the daily model, the 15-minute model is *statistically* better than a coin flip. With 32k test bars, 51.1% is outside the noise band, and the walk-forward agrees. **But the edge is about 100× smaller than the fees.** Trading it at Binance's standard fee wipes out the account. The no-fee result is also optimistic: it fills at the last traded price, so part of this tiny edge is probably bid–ask bounce (closes alternating between bid and ask), which a real trader pays away in the spread. Conclusion: **the signal is real but not tradeable** at retail costs. At most it could nudge the timing of a trade someone already plans to make.
+
+**Live track record.** The dashboard scores every new bar with a model trained on data up to `data_until`. It logs signals to `data/live/signals.csv` and marks each as right or wrong when the next bar closes. Only bars after `data_until` count toward the live hit rate; older bars are tagged *in-sample*.

@@ -22,40 +22,55 @@ HEADERS = {"User-Agent": "gold-direction-research/1.0"}
 
 
 # --------------------------------------------------------------------------- prices
-def fetch_binance_daily(symbol: str = config.SYMBOL, start: str = config.PRICE_START) -> pd.DataFrame:
-    """Download all daily klines for ``symbol`` from Binance's public endpoint.
+INTERVAL_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000}
 
-    Returns a frame indexed by UTC date with open/high/low/close/volume columns.
-    The still-open candle for today is dropped so every row is a closed day.
+
+def fetch_binance_klines(symbol: str = config.SYMBOL, interval: str = "1d", start: str | None = None,
+                         limit: int | None = None) -> pd.DataFrame:
+    """Download closed klines for ``symbol`` from Binance's public endpoint.
+
+    Either pages forward from ``start`` to now, or (``limit`` given, no ``start``)
+    returns the most recent ``limit`` candles. The still-open candle is dropped
+    so every row is a closed bar. Index: bar open time (UTC, tz-naive).
     """
-    start_ms = int(pd.Timestamp(start, tz="UTC").timestamp() * 1000)
+    step = INTERVAL_MS[interval]
     rows: list[list] = []
-    while True:
-        r = requests.get(
-            config.BINANCE_KLINES_URL,
-            params={"symbol": symbol, "interval": "1d", "startTime": start_ms, "limit": 1000},
-            headers=HEADERS,
-            timeout=30,
-        )
+    if start is None:
+        r = requests.get(config.BINANCE_KLINES_URL,
+                         params={"symbol": symbol, "interval": interval, "limit": min(limit or 500, 1000)},
+                         headers=HEADERS, timeout=30)
         r.raise_for_status()
-        batch = r.json()
-        if not batch:
-            break
-        rows.extend(batch)
-        start_ms = batch[-1][0] + 86_400_000
-        if len(batch) < 1000:
-            break
-        time.sleep(0.3)
+        rows = r.json()
+    else:
+        start_ms = int(pd.Timestamp(start, tz="UTC").timestamp() * 1000)
+        while True:
+            r = requests.get(config.BINANCE_KLINES_URL,
+                             params={"symbol": symbol, "interval": interval, "startTime": start_ms, "limit": 1000},
+                             headers=HEADERS, timeout=30)
+            r.raise_for_status()
+            batch = r.json()
+            if not batch:
+                break
+            rows.extend(batch)
+            start_ms = batch[-1][0] + step
+            if len(batch) < 1000:
+                break
+            time.sleep(0.25)
 
     cols = ["open_time", "open", "high", "low", "close", "volume", "close_time",
             "quote_volume", "trades", "taker_base", "taker_quote", "ignore"]
     df = pd.DataFrame(rows, columns=cols)
-    df["date"] = pd.to_datetime(df["open_time"], unit="ms", utc=True).dt.tz_localize(None).dt.normalize()
-    num = ["open", "high", "low", "close", "volume", "quote_volume", "trades"]
+    df["date"] = pd.to_datetime(df["open_time"], unit="ms", utc=True).dt.tz_localize(None)
+    num = ["open", "high", "low", "close", "volume", "quote_volume", "trades", "taker_base"]
     df[num] = df[num].astype(float)
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     df = df[df["close_time"] < now_ms]  # closed candles only
     return df.set_index("date")[num].sort_index()
+
+
+def fetch_binance_daily(symbol: str = config.SYMBOL, start: str = config.PRICE_START) -> pd.DataFrame:
+    """Daily klines (index = UTC date) for the daily research pipeline."""
+    return fetch_binance_klines(symbol, "1d", start)
 
 
 def collect_prices() -> pd.DataFrame:

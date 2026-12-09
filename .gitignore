@@ -17,3 +17,4 @@ data/cache/
 .ipynb_checkpoints/
 news_crawl.log
 data/processed/
+data/live/

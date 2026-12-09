@@ -46,3 +46,18 @@ Choices made while building the project without asking the owner, with the reaso
 
 * Windows Smart App Control blocked the unsigned DLL of the `regex` package. Transformers and the FinBERT tokenizer still worked, because the fast tokenizer does not need it.
 * Python 3.14, pandas 3.0, scikit-learn 1.8, XGBoost 3.4, torch 2.15 (CPU).
+
+## 15-minute signal and dashboard (follow-up request)
+
+| # | Decision | Why |
+|---|----------|-----|
+| I1 | 15-minute model on PAXG/USDT bars from 2023-01-01 (138k bars) rather than from listing in 2020. | Three years is plenty of rows, and older microstructure (lower liquidity) is less relevant. |
+| I2 | Next-bar label ignores bars whose next close is unchanged (17.6%). | They are neither up nor down. Counting them as "down" would bias the label. |
+| I3 | No macro or news features at 15 minutes. | Both update once a day (and are lagged a day), so they are almost constant within a day. |
+| I4 | Random forest dropped; logistic regression and XGBoost compared. | Random forest on 87k rows is slow and added nothing on the daily data. |
+| I5 | BUY/SELL/HOLD from validation quantiles (top/bottom 20% of P(up)). | Raw P(up) sits in a narrow 0.40–0.60 band; fixed 0.5 cut-offs would flip constantly. Quantiles fixed on validation keep the test set untouched. |
+| I6 | The live model is refit on all history (through the latest bar at training time); reported metrics come from the held-out test and walk-forward. | Standard practice for deployment. That is why the dashboard tags older bars as in-sample and counts only later bars in the live record. |
+| I7 | The dashboard says "BUY / SELL" but always shows the hit rate and edge-vs-fee next to them, plus a "not financial advice" note. | You asked for buy/sell calls for traders. The honest numbers have to sit next to them, because the edge cannot pay the fees. |
+| I8 | Local FastAPI app plus one static HTML page with a hand-drawn SVG chart (no CDN). | Works offline apart from Binance; nothing to build; no third-party scripts. |
+| I9 | 15-minute cache saved as gzip CSV, not Parquet. | Windows Smart App Control blocks pyarrow's Parquet DLL on this machine. |
+| I10 | The refresh runs 8 seconds after each 15-minute boundary. | Gives Binance time to finalise the bar, so the "closed" bar is truly closed. |

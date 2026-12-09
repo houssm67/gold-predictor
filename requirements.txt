@@ -10,3 +10,5 @@ pytest>=8.0
 # News sentiment (optional: the pipeline runs without news if these are missing)
 transformers>=4.40
 torch>=2.2
+fastapi>=0.110
+uvicorn>=0.29

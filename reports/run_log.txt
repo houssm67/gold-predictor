@@ -1,0 +1,77 @@
+INFO run_all: news: gdelt_tone: 78126 articles on 2232 days (97% of price days)
+C:\Users\houss\AppData\Local\Programs\Python\Python314\Lib\site-packages\pandas\core\arraylike.py:402: RuntimeWarning: invalid value encountered in log
+  result = getattr(ufunc, method)(*inputs, **kwargs)
+INFO run_all: rows train/val/test = 1354/365/525; feature sets: {'price': 22, 'price_macro': 34, 'price_macro_news': 40}
+INFO run_all: price              logreg         val AUC 0.486 | test acc 0.488 AUC 0.470
+INFO run_all: price              random_forest  val AUC 0.514 | test acc 0.490 AUC 0.476
+INFO run_all: price              xgboost        val AUC 0.494 | test acc 0.501 AUC 0.484
+INFO run_all: price_macro        logreg         val AUC 0.509 | test acc 0.505 AUC 0.485
+INFO run_all: price_macro        random_forest  val AUC 0.508 | test acc 0.490 AUC 0.488
+INFO run_all: price_macro        xgboost        val AUC 0.520 | test acc 0.497 AUC 0.498
+INFO run_all: price_macro_news   logreg         val AUC 0.513 | test acc 0.514 AUC 0.515
+INFO run_all: price_macro_news   random_forest  val AUC 0.518 | test acc 0.507 AUC 0.492
+INFO run_all: price_macro_news   xgboost        val AUC 0.503 | test acc 0.516 AUC 0.501
+
+=== Holdout test ===
+     feature_set              model           params  accuracy  balanced_acc    f1  roc_auc
+               -          always_up                -     0.501         0.500 0.668      NaN
+               - prev_day_direction                -     0.472         0.472 0.474    0.472
+           price             logreg      {"C": 0.01}     0.488         0.488 0.503    0.470
+           price      random_forest {"max_depth": 3}     0.490         0.490 0.490    0.476
+           price            xgboost {"max_depth": 2}     0.501         0.501 0.502    0.484
+     price_macro             logreg      {"C": 0.01}     0.505         0.505 0.520    0.485
+     price_macro      random_forest {"max_depth": 3}     0.490         0.490 0.481    0.488
+     price_macro            xgboost {"max_depth": 2}     0.497         0.497 0.490    0.498
+price_macro_news             logreg      {"C": 0.01}     0.514         0.514 0.483    0.515
+price_macro_news      random_forest {"max_depth": 3}     0.507         0.507 0.483    0.492
+price_macro_news            xgboost {"max_depth": 3}     0.516         0.516 0.490    0.501
+
+=== Walk-forward (pooled) ===
+     feature_set              model  accuracy  balanced_acc    f1  roc_auc  fold_acc_mean  fold_acc_std
+           price             logreg     0.471         0.474 0.395    0.467          0.472         0.062
+           price      random_forest     0.472         0.475 0.391    0.473          0.471         0.076
+           price            xgboost     0.494         0.496 0.457    0.486          0.494         0.082
+     price_macro             logreg     0.480         0.482 0.425    0.480          0.479         0.062
+     price_macro      random_forest     0.485         0.489 0.391    0.485          0.485         0.075
+     price_macro            xgboost     0.487         0.488 0.439    0.495          0.487         0.078
+price_macro_news             logreg     0.501         0.504 0.425    0.499          0.501         0.073
+price_macro_news      random_forest     0.500         0.504 0.385    0.489          0.500         0.079
+price_macro_news            xgboost     0.492         0.494 0.436    0.491          0.493         0.086
+               -          always_up     0.510         0.500 0.676      NaN            NaN           NaN
+               - prev_day_direction     0.469         0.468 0.480    0.468            NaN           NaN
+
+=== Backtest (test) ===
+                      strategy  total_return  sharpe  max_drawdown  n_trades  exposure
+                  buy_and_hold         0.114   0.413        -0.361         1     1.000
+            prev_day_direction        -0.088  -0.249        -0.291       278     0.503
+                  price|logreg        -0.085  -0.238        -0.205       121     0.530
+           price|random_forest        -0.084  -0.251        -0.230        89     0.501
+                 price|xgboost        -0.184  -0.727        -0.287       145     0.501
+            price_macro|logreg        -0.096  -0.273        -0.207       151     0.531
+     price_macro|random_forest        -0.066  -0.196        -0.259        95     0.482
+           price_macro|xgboost        -0.204  -0.907        -0.281       167     0.486
+       price_macro_news|logreg        -0.000   0.082        -0.200       164     0.438
+price_macro_news|random_forest        -0.146  -0.619        -0.264       104     0.453
+      price_macro_news|xgboost        -0.147  -0.629        -0.334       163     0.448
+
+ {
+  "price_range": [
+    "2020-08-28",
+    "2026-12-08"
+  ],
+  "rows": {
+    "train": 1354,
+    "val": 365,
+    "test": 525
+  },
+  "feature_sets": {
+    "price": 22,
+    "price_macro": 34,
+    "price_macro_news": 40
+  },
+  "macro": true,
+  "news": "gdelt_tone: 78126 articles on 2232 days (97% of price days)",
+  "news_used": true,
+  "test_up_rate": 0.5009523809523809,
+  "leakage_flags": 0
+}

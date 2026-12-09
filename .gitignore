@@ -16,3 +16,4 @@ data/cache/
 # Notebook checkpoints
 .ipynb_checkpoints/
 news_crawl.log
+data/processed/

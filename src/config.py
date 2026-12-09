@@ -28,6 +28,7 @@ FRED_SERIES: dict[str, str] = {
 # GDELT news query (English-language gold market coverage).
 GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_QUERY = '("gold price" OR "gold prices" OR "price of gold" OR "gold futures") sourcelang:english'
+GDELT_TIMELINE_QUERY = '"gold price" sourcelang:english'
 FINBERT_MODEL = "ProsusAI/finbert"
 
 # Chronological split boundaries (inclusive start dates). Never shuffled.

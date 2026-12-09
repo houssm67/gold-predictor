@@ -1,0 +1,21 @@
+{
+  "price_range": [
+    "2020-08-28",
+    "2026-12-08"
+  ],
+  "rows": {
+    "train": 1354,
+    "val": 365,
+    "test": 525
+  },
+  "feature_sets": {
+    "price": 22,
+    "price_macro": 34,
+    "price_macro_news": 40
+  },
+  "macro": true,
+  "news": "gdelt_tone: 78126 articles on 2232 days (97% of price days)",
+  "news_used": true,
+  "test_up_rate": 0.5009523809523809,
+  "leakage_flags": 0
+}

@@ -35,29 +35,37 @@ def macro() -> pd.DataFrame:
 
 
 @pytest.fixture
-def news() -> pd.DataFrame:
+def headlines() -> pd.DataFrame:
+    """Scored headlines with timestamps spread over the period."""
     rng = np.random.default_rng(2)
     ts = pd.to_datetime("2022-01-01") + pd.to_timedelta(rng.uniform(0, 300 * 86400, 2000), unit="s")
     return pd.DataFrame({"seendate": ts, "score": rng.uniform(-1, 1, len(ts))})
 
 
-def _build(px, macro, news):
-    df, sets = F.build_dataset(px, macro, news)
+def _build(px, macro, headlines):
+    df, sets = F.build_dataset(px, macro, F.daily_from_headlines(headlines))
     return df[sets["price_macro_news"]]
+
+
+news = headlines  # fixture alias used by the leakage tests below
+
+
+def _feats(px, macro, headlines):
+    f, _ = F.build_features(px, macro, F.daily_from_headlines(headlines))
+    return f
 
 
 @pytest.mark.parametrize("cut", [60, 120, 200, 280])
 def test_no_lookahead_truncation(px, macro, news, cut):
-    """Features at day t must be identical whether or not data after t exists.
+    """Features at day t must be identical whether or not any data after t exists.
 
-    We build features on the full history, then on history truncated at day t
-    (prices, macro and news all cut), and require row t to match exactly.
+    Features are built on the full history and again on history cut at the end
+    of day t (prices, macro and news all cut), and row t must match exactly.
     """
     t = px.index[cut]
-    full = _build(px, macro, news)
-    # Truncated build needs one extra day so row t has a target and is kept.
-    t1 = t + pd.Timedelta(days=1)
-    trunc = _build(px.loc[:t1], macro.loc[:t1], news[news["seendate"] < t1 + pd.Timedelta(days=1)])
+    full = _feats(px, macro, news)
+    trunc = _feats(px.loc[:t], macro.loc[:t], news[news["seendate"] < t + pd.Timedelta(days=1)])
+    assert trunc.index[-1] == t
     pd.testing.assert_series_equal(full.loc[t], trunc.loc[t], check_names=False)
 
 
@@ -88,6 +96,36 @@ def test_macro_is_lagged_one_day(macro):
         base.loc[day + pd.Timedelta(days=1), "real_yield_10y_chg1"]
 
 
+def test_news_is_lagged_one_day(headlines):
+    """Row t of news features may only reflect articles from day t-1 or earlier."""
+    idx = pd.date_range("2022-02-01", "2022-03-31", freq="D")
+    daily = F.daily_from_headlines(headlines)
+    base = F.news_features(daily, idx)
+    d2 = daily.copy()
+    day = pd.Timestamp("2022-03-01")
+    d2.loc[day, "sent"] = 0.99
+    shocked = F.news_features(d2, idx)
+    assert base.loc[day, "news_sent"] == shocked.loc[day, "news_sent"]
+    assert shocked.loc[day + pd.Timedelta(days=1), "news_sent"] == pytest.approx(0.99)
+
+
+def test_leakage_check_catches_a_leaky_feature(px, monkeypatch):
+    """Sanity check of the check itself: a feature using t+1 data must fail it."""
+    orig = F.price_features
+
+    def leaky(p):
+        f = orig(p)
+        f["peek"] = p["close"].shift(-1)  # deliberately uses tomorrow's close
+        return f
+
+    monkeypatch.setattr(F, "price_features", leaky)
+    t = px.index[150]
+    full, _ = F.build_features(px)
+    trunc, _ = F.build_features(px.loc[:t])
+    with pytest.raises(AssertionError):
+        pd.testing.assert_series_equal(full.loc[t], trunc.loc[t], check_names=False)
+
+
 def test_target_is_next_day_direction(px):
     tgt = F.make_target(px["close"])
     c = px["close"]
@@ -99,7 +137,7 @@ def test_target_is_next_day_direction(px):
 
 def test_features_do_not_contain_target(px, macro, news):
     """No feature column should be (almost) perfectly correlated with the label."""
-    df, sets = F.build_dataset(px, macro, news)
+    df, sets = F.build_dataset(px, macro, F.daily_from_headlines(news))
     corr = df[sets["price_macro_news"]].corrwith(df["next_ret"]).abs()
     assert corr.max() < 0.5
 

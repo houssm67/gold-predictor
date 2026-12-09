@@ -218,8 +218,62 @@ def score_sentiment(titles: list[str], batch_size: int = 32) -> pd.DataFrame:
     return p
 
 
+def _gdelt_timeline(mode: str, start: str, end: str, max_retries: int = 10) -> list[dict]:
+    """One GDELT DOC timeline request (daily bins over the whole span), with backoff."""
+    params = {"query": config.GDELT_TIMELINE_QUERY, "mode": mode, "format": "json",
+              "startdatetime": pd.Timestamp(start).strftime("%Y%m%d%H%M%S"),
+              "enddatetime": pd.Timestamp(end).strftime("%Y%m%d%H%M%S")}
+    wait = 10.0
+    for _ in range(max_retries):
+        r = requests.get(config.GDELT_URL, params=params, headers=HEADERS, timeout=120)
+        if r.status_code == 200 and r.text.strip().startswith("{"):
+            return r.json()["timeline"][0]["data"]
+        log.info("GDELT %s: HTTP %s, retrying in %.0fs", mode, r.status_code, wait)
+        time.sleep(wait)
+        wait = min(wait * 1.5, 60)
+    raise RuntimeError(f"GDELT timeline {mode} failed")
+
+
+def parse_gdelt_timelines(tone: list[dict], vol: list[dict]) -> pd.DataFrame:
+    """Merge GDELT timelinetone/timelinevolraw records into a daily frame.
+
+    Columns: ``sent`` (average GDELT tone of matching articles), ``count``
+    (number of matching articles) and ``all_articles`` (all monitored articles that day).
+    """
+    t = pd.DataFrame(tone)
+    v = pd.DataFrame(vol)
+    out = pd.DataFrame({
+        "sent": t["value"].astype(float).to_numpy(),
+    }, index=pd.to_datetime(t["date"], format="%Y%m%dT%H%M%SZ"))
+    v.index = pd.to_datetime(v["date"], format="%Y%m%dT%H%M%SZ")
+    out["count"] = v["value"].astype(float)
+    out["all_articles"] = v["norm"].astype(float)
+    out.index.name = "date"
+    return out[out["all_articles"] > 0]  # drop empty (incomplete) days
+
+
+def collect_news_timeline(start: str, end: str | None = None) -> pd.DataFrame | None:
+    """Daily GDELT tone + volume for gold-price coverage -> data/raw/news_gdelt_daily.csv."""
+    end = end or str(pd.Timestamp.utcnow().date())
+    try:
+        tone = _gdelt_timeline("timelinetone", start, end)
+        time.sleep(10)
+        vol = _gdelt_timeline("timelinevolraw", start, end)
+    except Exception as exc:
+        log.warning("GDELT timeline failed (%s); news features will be skipped.", exc)
+        return None
+    df = parse_gdelt_timelines(tone, vol)
+    df.to_csv(config.DATA_RAW / "news_gdelt_daily.csv")
+    log.info("news timeline: %d days", len(df))
+    return df
+
+
 def collect_news(start: str) -> pd.DataFrame | None:
-    """Headlines -> FinBERT scores -> data/raw/news_scored.csv. Returns None on failure."""
+    """Headlines -> FinBERT scores -> data/raw/news_scored.csv. Returns None on failure.
+
+    Slow: GDELT allows ~1 request per 5 s and throttled us to ~1 per 4 min in practice,
+    so this is optional (``run_all.py --finbert-news``). See DECISIONS.md.
+    """
     try:
         heads = collect_news_headlines(start)
     except Exception as exc:
@@ -251,7 +305,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     prices = collect_prices()
     collect_macro()
-    collect_news(str(prices.index.min().date()))
+    collect_news_timeline(str(prices.index.min().date()))
 
 
 if __name__ == "__main__":

@@ -104,28 +104,39 @@ def macro_features(macro: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame
 
 
 # --------------------------------------------------------------------------- news
-def news_features(news: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame:
-    """Daily mean FinBERT score, headline count and 7-day rolling versions.
-
-    ``news`` needs ``seendate`` (UTC timestamp) and ``score`` columns. Days with no
-    headlines get count 0 and a neutral sentiment of 0.
-    """
-    n = news.dropna(subset=["score"]).copy()
+def daily_from_headlines(scored: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate FinBERT-scored headlines (``seendate``, ``score``) to daily ``sent``/``count``."""
+    n = scored.dropna(subset=["score"]).copy()
     n["date"] = pd.to_datetime(n["seendate"]).dt.normalize()
-    daily = n.groupby("date").agg(news_sent=("score", "mean"), news_count=("score", "size"))
-    full = pd.date_range(min(daily.index.min(), index.min()), index.max(), freq="D")
-    daily = daily.reindex(full)
-    daily["news_count"] = daily["news_count"].fillna(0)
-    daily["news_sent"] = daily["news_sent"].fillna(0.0)
+    return n.groupby("date").agg(sent=("score", "mean"), count=("score", "size"))
+
+
+def news_features(daily_news: pd.DataFrame, index: pd.DatetimeIndex) -> pd.DataFrame:
+    """Daily sentiment, article count and 7-day rolling versions, lagged one day.
+
+    ``daily_news`` is indexed by UTC date with ``sent`` (mean sentiment of that
+    day's articles) and ``count`` columns. Days with no articles get count 0 and
+    neutral sentiment 0. Everything is shifted one day so row ``t`` only sees
+    news from day ``t-1`` or earlier (GDELT ingests with a ~15 min delay, so
+    the very last articles before the 24:00 UTC close may not be known yet).
+    """
+    full = pd.date_range(min(daily_news.index.min(), index.min()), index.max(), freq="D")
+    daily = daily_news[["sent", "count"]].reindex(full)
+    daily["count"] = daily["count"].fillna(0)
+    daily["sent"] = daily["sent"].fillna(0.0)
+    daily = daily.shift(1)
     f = pd.DataFrame(index=full)
-    f["news_sent"] = daily["news_sent"]
-    f["news_count"] = np.log1p(daily["news_count"])
+    f["news_sent"] = daily["sent"]
+    f["news_count"] = np.log1p(daily["count"])
+    daily = daily.rename(columns={"sent": "news_sent", "count": "news_count"})
     # count-weighted 7-day sentiment, so empty days do not dilute it
     wsum = (daily["news_sent"] * daily["news_count"]).rolling(7, min_periods=1).sum()
     csum = daily["news_count"].rolling(7, min_periods=1).sum()
     f["news_sent_7"] = (wsum / csum.replace(0, np.nan)).fillna(0.0)
     f["news_count_7"] = np.log1p(csum)
     f["news_sent_chg"] = f["news_sent_7"] - f["news_sent_7"].shift(7)
+    # volume relative to its own 30-day norm (raw counts drift with GDELT coverage)
+    f["news_count_rel30"] = f["news_count"] - f["news_count"].rolling(30, min_periods=10).mean()
     return f.reindex(index)
 
 
@@ -139,6 +150,13 @@ def make_target(close: pd.Series) -> pd.DataFrame:
     return out
 
 
+def build_features(px: pd.DataFrame, macro: pd.DataFrame | None = None,
+                   news: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """All feature columns for every price row (no target, no row filtering)."""
+    df, sets = _assemble(px, macro, news)
+    return df[list(dict.fromkeys(c for cols in sets.values() for c in cols))], sets
+
+
 def build_dataset(px: pd.DataFrame, macro: pd.DataFrame | None = None,
                   news: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     """Join all features with the target.
@@ -147,6 +165,12 @@ def build_dataset(px: pd.DataFrame, macro: pd.DataFrame | None = None,
     feature-set name -> column list: ``price``, ``price_macro``, ``price_macro_news``.
     Sets whose data is missing are left out of the dict.
     """
+    df, sets = _assemble(px, macro, news)
+    return df[df["target"].notna()], sets
+
+
+def _assemble(px: pd.DataFrame, macro: pd.DataFrame | None,
+              news: pd.DataFrame | None) -> tuple[pd.DataFrame, dict[str, list[str]]]:
     px = px.sort_index()
     pf = price_features(px)
     parts = [pf]
@@ -160,21 +184,36 @@ def build_dataset(px: pd.DataFrame, macro: pd.DataFrame | None = None,
             parts.append(nf)
             sets["price_macro_news"] = sets["price_macro"] + list(nf.columns)
     df = pd.concat(parts + [make_target(px["close"]), px[["close"]]], axis=1)
-    df = df[df["target"].notna()]
     return df, sets
 
 
 def load_raw() -> tuple[pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None]:
-    """Load raw CSVs from data/raw, falling back to data/sample for prices."""
-    def _read(name: str) -> pd.DataFrame | None:
+    """Load prices, macro and daily news from data/raw (falling back to data/sample).
+
+    News: FinBERT-scored headlines (news_scored.csv) are used when present,
+    otherwise GDELT's daily tone timeline (news_gdelt_daily.csv). Both are
+    returned as a daily frame with ``sent`` and ``count``.
+    """
+    def _path(name: str):
         for folder in (config.DATA_RAW, config.DATA_SAMPLE):
-            p = folder / name
-            if p.exists():
-                return pd.read_csv(p, index_col=0, parse_dates=True) if name != "news_scored.csv" \
-                    else pd.read_csv(p, parse_dates=["seendate"])
+            if (folder / name).exists():
+                return folder / name
         return None
+
+    def _read(name: str) -> pd.DataFrame | None:
+        p = _path(name)
+        return pd.read_csv(p, index_col=0, parse_dates=True) if p else None
 
     px = _read("prices.csv")
     if px is None:
         raise FileNotFoundError("No prices.csv in data/raw or data/sample: run `python run_all.py --collect`.")
-    return px, _read("macro.csv"), _read("news_scored.csv")
+    news = None
+    scored = _path("news_scored.csv")
+    if scored is not None:
+        news = daily_from_headlines(pd.read_csv(scored, parse_dates=["seendate"]))
+        news.attrs["source"] = "finbert_headlines"
+    else:
+        news = _read("news_gdelt_daily.csv")
+        if news is not None:
+            news.attrs["source"] = "gdelt_tone"
+    return px, _read("macro.csv"), news
